@@ -1,0 +1,712 @@
+---
+title: "Data Analysis & Dec Final Project"
+author: "Hung Jui Chao"
+date: "2026-11-15"
+output: html_document
+---
+
+# Create CSV data
+```{r}
+LoginID <- 8561 # Replace with last 3 or 4 numerical login-ID digits
+MMDD <- 920 # Replace with birth month/day, e.g., March 9 = 0309
+set.seed(LoginID * 10000 + MMDD)
+n <- 104
+Week <- 1:n
+mean_price <- runif(1, 40, 80)
+sd_price <- runif(1, 3, 8)
+mean_ad <- runif(1, 1000, 3000)
+sd_ad <- runif(1, 200, 600)
+mean_market <- runif(1, 90, 110)
+sd_market <- runif(1, 5, 15)
+cost_ratio <- runif(1, 0.40, 0.60)
+Price <- pmax(10, rnorm(n, mean_price, sd_price))
+Advertising <- pmax(0, rnorm(n, mean_ad, sd_ad))
+Competitor_Price <- pmax(10, rnorm(n, mean_price * 1.05, sd_price))
+Market_Index <- rnorm(n, mean_market, sd_market)
+Unit_Cost <- rep(mean_price * cost_ratio, n)
+base_demand <- runif(1, 180, 300)
+price_effect <- runif(1, 2, 4)
+ad_effect <- runif(1, 0.015, 0.035)
+competitor_effect <- runif(1, 1, 2.5)
+market_effect <- runif(1, 0.5, 1.5)
+Expected_Sales <- base_demand - price_effect * (Price - mean_price) +
+ad_effect * (Advertising - mean_ad) +
+competitor_effect * (Competitor_Price - mean_price * 1.05) +
+market_effect * (Market_Index - mean_market)
+Expected_Sales <- pmax(10, Expected_Sales)
+Sales <- rpois(n, lambda = Expected_Sales)
+DADM_data <- data.frame(Week, Sales, Price, Advertising,
+Competitor_Price, Market_Index, Unit_Cost)
+write.csv(DADM_data, "DADM_data.csv", row.names = FALSE)
+```
+
+
+```{r}
+# Import dataset
+DADM <- read.csv("DADM_data.csv")
+
+# Check dataset
+head(DADM)
+str(DADM)
+summary(DADM)
+
+# Check missing values
+colSums(is.na(DADM))
+```
+
+
+```{r}
+library(ggplot2)
+library(tidyr)
+library(dplyr)
+
+DADM_data %>%
+  select(Week, Sales, Price, Advertising, Competitor_Price, Market_Index) %>%
+  pivot_longer(
+    cols = c(Sales, Price, Advertising, Competitor_Price, Market_Index),
+    names_to = "Variable",
+    values_to = "Value"
+  ) %>%
+  ggplot(aes(x = Week, y = Value)) +
+  geom_line(color = "#2563A6", linewidth = 0.8) +
+  facet_wrap(~Variable, ncol = 1, scales = "free_y") +
+  labs(
+    title = "Weekly Trends",
+    x = "Week",
+    y = "Value"
+  ) +
+  theme_minimal()
+```
+
+
+```{r}
+# Descriptive statistics
+variables <- DADM[, c("Sales", "Price",
+                      "Advertising", "Competitor_Price",
+                      "Market_Index", "Unit_Cost")]
+
+descriptive <- data.frame(
+  Variable = names(variables),
+  Mean = sapply(variables, mean),
+  SD = sapply(variables, sd),
+  Min = sapply(variables, min),
+  Max = sapply(variables, max)
+)
+
+print(round(descriptive[, -1], 2))
+```
+
+# Histogram of Observation
+```{r}
+# Histogram of weekly sales
+hist(DADM$Sales,
+     main = "Distribution of Weekly Sales",
+     xlab = "Weekly Sales (Units)",
+     col = "lightblue",
+     border = "white")
+
+abline(v = mean(DADM$Sales),
+       col = "red", lwd = 2)
+```
+
+# Price v.s Sales
+```{r}
+# Scatter plot: Price vs Sales
+plot(DADM$Price, DADM$Sales,
+     main = "Price vs Weekly Sales",
+     xlab = "Price ($)",
+     ylab = "Weekly Sales (Units)",
+     pch = 19,
+     col = "steelblue")
+
+abline(lm(Sales ~ Price, data = DADM),
+       col = "red", lwd = 2)
+```
+
+# Any Unusual Obervation
+```{r}
+# Detect potential outliers in Sales
+boxplot(DADM$Sales,
+        main = "Boxplot of Weekly Sales",
+        ylab = "Sales (Units)",
+        col = "lightgreen")
+
+# Identify unusual sales observations
+outliers <- boxplot.stats(DADM$Sales)$out
+DADM[DADM$Sales %in% outliers, c("Week", "Sales")]
+```
+
+# Regression Model
+```{r}
+# Multiple Linear Regression
+model <- lm(
+  Sales ~ Price + Advertising +
+    Competitor_Price + Market_Index,
+  data = DADM
+)
+
+# Regression summary
+summary(model)
+```
+
+# Residual
+```{r}
+# Residual Histogram
+hist(residuals(model),
+     main = "Distribution of Residuals",
+     xlab = "Residuals",
+     col = "lightblue",
+     border = "white")
+
+abline(v = 0, col = "red", lwd = 2)
+```
+
+```{r}
+# Residuals vs Actual Sales
+plot(DADM$Sales, residuals(model),
+     main = "Residuals vs Actual Sales",
+     xlab = "Actual Weekly Sales (Units)",
+     ylab = "Residuals",
+     pch = 19,
+     col = "steelblue")
+
+abline(h = 0, col = "red", lwd = 2)
+```
+
+# Choose and state a feasible combination of price and advertising expenditure(Price = 50, Advertising = 2500)
+```{r}
+# Baseline scenario using sample means
+new_data <- data.frame(
+  Price = 50,
+  Advertising = 2500,
+  Competitor_Price = mean(DADM$Competitor_Price),
+  Market_Index = mean(DADM$Market_Index)
+)
+
+print(round(new_data, 2))
+```
+
+# Run the Prediction
+```{r}
+# Predicted weekly sales and 95% prediction interval
+prediction <- predict(
+  model,
+  newdata = new_data,
+  interval = "prediction",
+  level = 0.95
+)
+
+round(prediction, 2)
+```
+
+# Part B
+```{r}
+P_min <- 1.50 * mean(DADM$Price)
+P_max <- 1.60 * mean(DADM$Price)
+
+A_min <- 0
+A_max <- 1.50 * mean(DADM$Advertising)
+
+Capacity <- 1.30 * mean(DADM$Sales)
+
+Pc <- mean(DADM$Competitor_Price)
+M <- mean(DADM$Market_Index)
+
+C <- DADM$Unit_Cost[1]
+
+# Display constraint values
+constraints <- data.frame(
+  Parameter = c("P_min", "P_max", "A_min",
+                "A_max", "Capacity", "Pc", "M", "C"),
+  Value = c(P_min, P_max, A_min,
+            A_max, Capacity, Pc, M, C)
+)
+
+print(constraints)
+```
+
+```{r}
+# Check regression coefficients
+coef(model)
+```
+
+# Profit Function Create
+```{r}
+profit <- function(x) {
+  P <- x[1]
+  A <- x[2]
+
+  Sales <- predict(model, newdata = data.frame(
+    Price = P,
+    Advertising = A,
+    Competitor_Price = Pc,
+    Market_Index = M
+  ))
+
+  (P - C) * Sales - A
+}
+```
+
+# Use optim() to find the Max Profit
+```{r}
+# Optimize Price and Advertising
+
+result <- optim(
+  par = c(P_min, A_min),
+  fn = function(x) -profit(x), # since optim will find the minimum value, we set up negative to find max profit
+  method = "L-BFGS-B",
+  lower = c(P_min, A_min),
+  upper = c(P_max, A_max)
+)
+
+# Optimal results
+P_opt <- result$par[1]
+A_opt <- result$par[2]
+Profit_opt <- -result$value
+
+# Predicted Sales
+Sales_opt <- predict(model, newdata = data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Competitor_Price = Pc,
+  Market_Index = M
+))
+
+# Display results
+data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Sales = as.numeric(Sales_opt),
+  Profit = Profit_opt
+)
+```
+
+# Check Capacity Constraint
+```{r}
+# Check demand at the four corners
+
+check <- expand.grid(
+  Price = c(P_min, P_max),
+  Advertising = c(0, A_max)
+)
+
+check$Sales <- predict(
+  model,
+  newdata = data.frame(
+    Price = check$Price,
+    Advertising = check$Advertising,
+    Competitor_Price = Pc,
+    Market_Index = M
+  )
+)
+
+print(check)
+
+all(check$Sales >= 0 & check$Sales <= Capacity)
+```
+
+# Draw the Chart
+```{r}
+# Feasible Region
+region <- data.frame(
+  Price = c(P_min, P_max, P_max, P_min),
+  Advertising = c(0, 0, A_max, A_max)
+)
+
+# Regression coefficients
+b <- coef(model)
+
+# Fixed portion of demand
+fixed <- b[1] +
+  b["Competitor_Price"] * Pc +
+  b["Market_Index"] * M
+
+# Create Price sequence
+P_seq <- seq(66, 80, length.out = 100)
+
+# Sales = Capacity (252.125)
+capacity_line <- data.frame(
+  Price = P_seq,
+  Advertising = (
+    Capacity - fixed - b["Price"] * P_seq
+  ) / b["Advertising"]
+)
+
+# Baseline optimal solution
+P_base <- P_max
+A_base <- A_max
+
+ggplot() +
+
+  # Feasible Region
+  geom_polygon(
+    data = region,
+    aes(x = Price, y = Advertising),
+    fill = "lightblue",
+    alpha = 0.6
+  ) +
+
+  # Price boundaries
+  geom_vline(
+    xintercept = P_min,
+    color = "steelblue",
+    linewidth = 1
+  ) +
+
+  geom_vline(
+    xintercept = P_max,
+    color = "blue",
+    linewidth = 1
+  ) +
+
+  # Advertising upper bound
+  geom_hline(
+    yintercept = A_max,
+    color = "orange",
+    linewidth = 1
+  ) +
+
+  # Sales = Capacity
+  geom_line(
+    data = capacity_line,
+    aes(x = Price, y = Advertising),
+    color = "purple",
+    linetype = "dashed",
+    linewidth = 1.2
+  ) +
+
+  # Optimal Solution
+  geom_point(
+    aes(x = P_base, y = A_base),
+    color = "red",
+    shape = 8,
+    size = 4
+  ) +
+
+  annotate(
+    "text",
+    x = P_base + 0.5,
+    y = A_base + 400,
+    label = "Optimal Solution",
+    color = "red",
+    size = 4
+  ) +
+
+  labs(
+    title = "Feasible Region and Optimal Solution",
+    x = "Selling Price ($)",
+    y = "Advertising Expenditure ($)"
+  ) +
+
+  coord_cartesian(
+    xlim = c(66, 80),
+    ylim = c(0, 7000)
+  ) +
+
+  theme_minimal()
+```
+
+# Ad cap +25%
+```{r}
+result <- optim(
+  par = c(P_min, A_min),
+  fn = function(x) -profit(x), # since optim will find the minimum value, we set up negative to find max profit
+  method = "L-BFGS-B",
+  lower = c(P_min, A_min),
+  upper = c(P_max, A_max*1.25)
+)
+
+# Optimal results
+P_opt <- result$par[1]
+A_opt <- result$par[2]
+Profit_opt <- -result$value
+
+# Predicted Sales
+Sales_opt <- predict(model, newdata = data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Competitor_Price = Pc,
+  Market_Index = M
+))
+
+# Display results
+data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Sales = as.numeric(Sales_opt),
+  Profit = Profit_opt
+)
+```
+
+# Ad cap -25%
+```{r}
+result <- optim(
+  par = c(P_min, A_min),
+  fn = function(x) -profit(x), # since optim will find the minimum value, we set up negative to find max profit
+  method = "L-BFGS-B",
+  lower = c(P_min, A_min),
+  upper = c(P_max, A_max*0.75)
+)
+
+# Optimal results
+P_opt <- result$par[1]
+A_opt <- result$par[2]
+Profit_opt <- -result$value
+
+# Predicted Sales
+Sales_opt <- predict(model, newdata = data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Competitor_Price = Pc,
+  Market_Index = M
+))
+
+# Display results
+data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Sales = as.numeric(Sales_opt),
+  Profit = Profit_opt
+)
+```
+
+# Capacity + 25%
+```{r}
+# Optimize Price and Advertising
+
+result <- optim(
+  par = c(P_min, A_min),
+  fn = function(x) -profit(x), # since optim will find the minimum value, we set up negative to find max profit
+  method = "L-BFGS-B",
+  lower = c(P_min, A_min),
+  upper = c(P_max, A_max)
+)
+
+# Optimal results
+P_opt <- result$par[1]
+A_opt <- result$par[2]
+Profit_opt <- -result$value
+
+# Predicted Sales
+Sales_opt <- predict(model, newdata = data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Competitor_Price = Pc,
+  Market_Index = M
+))
+
+# Display results
+data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Sales = as.numeric(Sales_opt),
+  Profit = Profit_opt
+)
+
+# Capacity +25%
+
+Capacity_plus25 <- Capacity * 1.25
+
+# Check if baseline optimal sales remain feasible
+Sales_opt <= Capacity_plus25
+```
+
+# Capacity -25%
+```{r}
+# Optimize Price and Advertising
+
+result <- optim(
+  par = c(P_min, A_min),
+  fn = function(x) -profit(x), # since optim will find the minimum value, we set up negative to find max profit
+  method = "L-BFGS-B",
+  lower = c(P_min, A_min),
+  upper = c(P_max, A_max)
+)
+
+# Optimal results
+P_opt <- result$par[1]
+A_opt <- result$par[2]
+Profit_opt <- -result$value
+
+# Predicted Sales
+Sales_opt <- predict(model, newdata = data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Competitor_Price = Pc,
+  Market_Index = M
+))
+
+# Display results
+data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Sales = as.numeric(Sales_opt),
+  Profit = Profit_opt
+)
+
+# Capacity -25%
+
+Capacity_minus25 <- Capacity * 0.75
+
+# Check if baseline optimal sales remain feasible
+Sales_opt <= Capacity_minus25
+```
+
+# Unit Cost + 10%
+```{r}
+profit_sensitivity <- function(x) {
+  P <- x[1]
+  A <- x[2]
+
+  Sales <- predict(model, newdata = data.frame(
+    Price = P,
+    Advertising = A,
+    Competitor_Price = Pc,
+    Market_Index = M
+  ))
+
+  (P - (C*1.1)) * Sales - A
+}
+
+result <- optim(
+  par = c(P_min, A_min),
+  fn = function(x) -profit_sensitivity(x), 
+  method = "L-BFGS-B",
+  lower = c(P_min, A_min),
+  upper = c(P_max, A_max)
+)
+
+# Optimal results
+P_opt <- result$par[1]
+A_opt <- result$par[2]
+Profit_opt <- -result$value
+
+# Predicted Sales
+Sales_opt <- predict(model, newdata = data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Competitor_Price = Pc,
+  Market_Index = M
+))
+
+# Display results
+data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Sales = as.numeric(Sales_opt),
+  Profit = Profit_opt
+)
+```
+
+# Unit Cost -10%
+```{r}
+profit_sensitivity <- function(x) {
+  P <- x[1]
+  A <- x[2]
+
+  Sales <- predict(model, newdata = data.frame(
+    Price = P,
+    Advertising = A,
+    Competitor_Price = Pc,
+    Market_Index = M
+  ))
+
+  (P - (C*0.9)) * Sales - A
+}
+
+result <- optim(
+  par = c(P_min, A_min),
+  fn = function(x) -profit_sensitivity(x), 
+  method = "L-BFGS-B",
+  lower = c(P_min, A_min),
+  upper = c(P_max, A_max)
+)
+
+# Optimal results
+P_opt <- result$par[1]
+A_opt <- result$par[2]
+Profit_opt <- -result$value
+
+# Predicted Sales
+Sales_opt <- predict(model, newdata = data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Competitor_Price = Pc,
+  Market_Index = M
+))
+
+# Display results
+data.frame(
+  Price = P_opt,
+  Advertising = A_opt,
+  Sales = as.numeric(Sales_opt),
+  Profit = Profit_opt
+)
+```
+
+
+```{r}
+# C1: Define three strategies
+strategies <- data.frame(
+  Strategy = c("S1 Conservative", "S2 Optimized", "S3 Aggressive"),
+  Price = c(P_min, P_max, P_max),
+  Advertising = c(mean(DADM_data$Advertising), A_max, A_max)
+)
+
+# Predict normal demand
+strategies$Normal_Demand <- predict(
+  model,
+  newdata = data.frame(
+    Price = strategies$Price,
+    Advertising = strategies$Advertising,
+    Competitor_Price = Pc,
+    Market_Index = M
+  )
+)
+
+print(strategies)
+```
+
+```{r}
+# Demand under three scenarios
+demand_matrix <- rbind(
+  Weak = pmin(strategies$Normal_Demand * 0.8, Capacity),
+  Normal = pmin(strategies$Normal_Demand, Capacity),
+  Strong = pmin(strategies$Normal_Demand * 1.2, Capacity)
+)
+
+colnames(demand_matrix) <- strategies$Strategy
+
+print(round(demand_matrix, 2))
+```
+
+```{r}
+# Calculate profit payoff matrix
+payoff_matrix <- sweep(
+  demand_matrix,
+  2,
+  strategies$Price - C,
+  "*"
+)
+
+payoff_matrix <- sweep(
+  payoff_matrix,
+  2,
+  strategies$Advertising,
+  "-"
+)
+
+print(round(payoff_matrix, 2))
+```
+
+
+
+
+
+
+
+
+
+
+
+
